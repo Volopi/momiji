@@ -7,22 +7,35 @@
     android:background="@color/stream_background"
     android:layoutDirection="ltr"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="8dp">
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="@drawable/second_screen_touchpad">
+        android:layout_weight="1">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:importantForAccessibility="no"
-            android:text="@string/second_screen_touchpad"
-            android:textAppearance="?attr/textAppearanceTitleMedium"
-            android:textColor="#59FFFFFF" />
+        <SurfaceView
+            android:id="@+id/mirrorSurface"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <!-- Cover the last swapped frame without tearing down the window. -->
+        <FrameLayout
+            android:id="@+id/idlePad"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/stream_background"
+            android:foreground="@drawable/second_screen_touchpad">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:text="@string/second_screen_touchpad"
+                android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="#59FFFFFF" />
+        </FrameLayout>
 
         <com.metallic.chiaki.touchcontrols.TouchpadView
             android:id="@+id/touchpad"
@@ -36,42 +49,37 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="6dp"
         android:gravity="center"
         android:orientation="horizontal">
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/mirrorButton"
+            style="@style/SecondScreenDockButton"
+            android:contentDescription="@string/frame_mirror"
+            app:icon="@drawable/ic_frame_mirror" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/createButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="0dp"
-            android:layout_height="56dp"
-            android:layout_weight="1"
-            android:layout_marginEnd="8dp"
-            android:text="@string/second_screen_create" />
+            style="@style/SecondScreenDockButton"
+            android:contentDescription="@string/second_screen_create"
+            app:icon="@drawable/ic_dock_create" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/psButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="0dp"
-            android:layout_height="56dp"
-            android:layout_weight="1"
-            android:layout_marginEnd="8dp"
+            style="@style/SecondScreenDockButton"
+            android:contentDescription="@string/second_screen_ps"
             android:text="@string/second_screen_ps" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/optionsButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="0dp"
-            android:layout_height="56dp"
-            android:layout_weight="1"
-            android:layout_marginEnd="8dp"
-            android:text="@string/second_screen_options" />
+            style="@style/SecondScreenDockButton"
+            android:contentDescription="@string/second_screen_options"
+            app:icon="@drawable/ic_dock_options" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/menuButton"
-            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            style="@style/SecondScreenDockButton"
             android:contentDescription="@string/second_screen_menu"
             app:icon="@drawable/ic_more_vert" />
     </LinearLayout>

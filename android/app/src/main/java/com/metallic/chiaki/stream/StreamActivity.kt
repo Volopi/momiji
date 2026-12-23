@@ -160,7 +160,6 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		binding.surfaceView.holder.addCallback(frameRateCallback)
 		binding.debandSurfaceView.holder.addCallback(frameRateCallback)
 
-// Setup video output based on debanding preference
 		setupVideoOutput()
 		
 		val prefs = Preferences(this)
@@ -242,8 +241,9 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		}
 	}
 
-	/** Draws the video through shaders, when debanding or super resolution is on */
-	private var videoRenderer: VideoRenderer? = null
+	/** Active for post-processing or dual display output */
+	private var videoRenderer: VideoGlPipeline? = null
+	private var dualRenderer: DualSurfaceRenderer? = null
 
 	/**
 	 * Lets the display run at a rate that fits the stream, for example 60 or 120 Hz instead of 90 Hz,
@@ -263,24 +263,34 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 	private fun setupVideoOutput() {
 		val prefs = Preferences(this)
-		viewModel.session.detachSurface()
-		val upscale = prefs.upscalingEnabled && VideoRenderer.isUpscalingSupported(this)
+		val profile = viewModel.session.connectInfo.videoProfile
+		// The shader targets are RGBA8 SDR. Leave HDR to the platform decoder/display.
+		val sdr = profile.codec != com.metallic.chiaki.lib.Codec.CODEC_H265_HDR
+		val dual = sdr && prefs.secondScreen && SecondScreen.find(this, currentDisplayId()) != null
+		val upscale = prefs.upscalingEnabled && VideoGlPipeline.isUpscalingSupported(this)
 
-		if (prefs.debandingEnabled || upscale) {
-			// Use GLSurfaceView to draw the video through shaders
+		if (sdr && (dual || prefs.debandingEnabled || upscale)) {
+			val upscaleShader = if (upscale)
+				assets.open(VideoGlPipeline.UPSCALE_SHADER_ASSET).bufferedReader().use { it.readText() }
+			else null
+			val pipeline = VideoGlPipeline(profile.width, profile.height, prefs.debandingEnabled,
+				prefs.sharpnessIntensity, upscaleShader, { requestVideoFrame() }) { surface ->
+				runOnUiThread {
+					if (!isDestroyed && !isFinishing && videoRenderer != null)
+						viewModel.session.attachToSurface(surface)
+				}
+			}
+			videoRenderer = pipeline
+			if (dual) {
+				val shader = assets.open("crop_region.frag").bufferedReader().use { it.readText() }
+				binding.surfaceView.holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
+				dualRenderer = DualSurfaceRenderer(pipeline, shader, profile.width, profile.height) {
+					runOnUiThread { fallbackToDirectVideo() }
+				}.also { it.watch(binding.surfaceView.holder, bottom = false) }
+				return
+			}
 			binding.surfaceView.visibility = View.GONE
 			binding.debandSurfaceView.visibility = View.VISIBLE
-
-			val videoProfile = viewModel.session.connectInfo.videoProfile
-			val upscaleShader = if (upscale)
-				assets.open(VideoRenderer.UPSCALE_SHADER_ASSET).bufferedReader().use { it.readText() }
-			else
-				null
-			videoRenderer = VideoRenderer(videoProfile.width, videoProfile.height, prefs.debandingEnabled,
-				prefs.sharpnessIntensity, upscaleShader, { binding.debandSurfaceView.requestRender() }) { surface ->
-				viewModel.session.attachToSurface(surface)
-			}
-
 			binding.debandSurfaceView.setEGLContextClientVersion(3)
 			binding.debandSurfaceView.setEGLConfigChooser(8, 8, 8, 8, 0, 0)
 			binding.debandSurfaceView.holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
@@ -289,8 +299,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			// surface has that size too and the system scales it to the view. Upscaling needs the view's
 			// size, but only its last pass, which is cheap, runs at that size.
 			if (!upscale)
-				binding.debandSurfaceView.holder.setFixedSize(videoProfile.width, videoProfile.height)
-			binding.debandSurfaceView.setRenderer(videoRenderer)
+				binding.debandSurfaceView.holder.setFixedSize(profile.width, profile.height)
+			binding.debandSurfaceView.setRenderer(VideoRenderer(pipeline))
 			// Draw only when the decoder delivers a frame instead of at the display's refresh rate
 			binding.debandSurfaceView.renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
 		} else {
@@ -351,7 +361,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		if(display == null)
 			return
 		Log.i(TAG, "Second screen: ${SecondScreen.describe(display)}")
-		val presentation = SecondScreenPresentation(this, display, viewModel.session.connectInfo.ps5,
+		val presentation = SecondScreenPresentation(this, display, viewModel.session.connectInfo.ps5, dualRenderer,
 			{ state ->
 				lastSecondScreenControllerState = state
 				updateCombinedTouchState()
@@ -393,7 +403,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	override fun onStart()
 	{
 		super.onStart()
-		if (videoRenderer != null) {
+		if (videoRenderer != null && dualRenderer == null) {
 			binding.debandSurfaceView.onResume()
 		}
 		acquireWifiLock()
@@ -450,7 +460,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	override fun onStop()
 	{
 		super.onStop()
-		if (videoRenderer != null) {
+		if (videoRenderer != null && dualRenderer == null) {
 			binding.debandSurfaceView.onPause()
 		}
 		wifiLock?.release()
@@ -619,7 +629,25 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	{
 		Preferences(this).upscalingEnabled = enabled
 		videoRenderer?.upscalingEnabled = enabled
-		binding.debandSurfaceView.requestRender()
+		requestVideoFrame()
+	}
+
+	private fun requestVideoFrame() {
+		val renderer = dualRenderer
+		if (renderer != null) renderer.requestRender()
+		else if (videoRenderer != null) binding.debandSurfaceView.requestRender()
+	}
+
+	private fun fallbackToDirectVideo() {
+		val renderer = dualRenderer ?: return
+		if (isDestroyed || isFinishing) return
+		dualRenderer = null
+		videoRenderer = null
+		renderer.release(waitForWindows = true)
+		secondScreen?.dismiss()
+		secondScreen = null
+		updateSecondScreen()
+		viewModel.session.attachToSurfaceView(binding.surfaceView)
 	}
 
 	private fun updateStats()
@@ -683,6 +711,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 	private var checkLastDelivered = -1L
 	private var checkLastShown = 0L
+	private var checkLastSecondary = 0L
 
 	/**
 	 * Notes in the session's log how the phone keeps up during a long stream: its temperature, which
@@ -700,6 +729,12 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 				val shown = it.framesShown.get()
 				if(checkLastDelivered >= 0)
 					parts += "drew ${shown - checkLastShown} of ${delivered - checkLastDelivered} frames"
+				dualRenderer?.let { renderer ->
+					val secondary = renderer.secondaryFrames.get()
+					if (checkLastDelivered >= 0 && secondary != checkLastSecondary)
+						parts += "secondary swaps ${secondary - checkLastSecondary}"
+					checkLastSecondary = secondary
+				}
 				checkLastDelivered = delivered
 				checkLastShown = shown
 			}
@@ -750,10 +785,10 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		return when(state)
 		{
 			// The size in the same digits as the other figures
-			VideoRenderer.Upscaling.ACTIVE -> String.format(Locale.ROOT, getString(R.string.stream_stats_upscaled), size.width, size.height)
-			VideoRenderer.Upscaling.NOT_NEEDED -> getString(R.string.stream_stats_upscaling_not_needed)
-			VideoRenderer.Upscaling.UNSUPPORTED -> getString(R.string.stream_stats_upscaling_unsupported)
-			VideoRenderer.Upscaling.OFF -> null
+			VideoGlPipeline.Upscaling.ACTIVE -> String.format(Locale.ROOT, getString(R.string.stream_stats_upscaled), size.width, size.height)
+			VideoGlPipeline.Upscaling.NOT_NEEDED -> getString(R.string.stream_stats_upscaling_not_needed)
+			VideoGlPipeline.Upscaling.UNSUPPORTED -> getString(R.string.stream_stats_upscaling_unsupported)
+			VideoGlPipeline.Upscaling.OFF -> null
 		}
 	}
 
@@ -761,7 +796,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	{
 		super.onDestroy()
 		rumble?.stop()
-		videoRenderer?.release()
+		dualRenderer?.release() ?: videoRenderer?.release()
 		controlsDisposable.dispose()
 	}
 

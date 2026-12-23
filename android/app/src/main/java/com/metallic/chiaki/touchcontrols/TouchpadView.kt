@@ -4,6 +4,8 @@ package com.metallic.chiaki.touchcontrols
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.os.SystemClock
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.AttributeSet
@@ -86,9 +88,103 @@ class TouchpadView @JvmOverloads constructor(
 		isClickable = true
 	}
 
+	// Visual contacts are independent of controller slots and gesture recognition.
+	private class Contact(var x: Float, var y: Float) {
+		var released = 0L
+		val trail = ArrayDeque<Sample>()
+	}
+	private data class Sample(val x: Float, val y: Float, val time: Long)
+	private val contacts = mutableMapOf<Int, Contact>()
+	private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+	private val dp = resources.displayMetrics.density
+	private var mirror = false
+	private var tint = .08f
+	private var startedAt = 0L
+	private var pressedAt = 0L
+
+	fun setMirrorOverlay(enabled: Boolean, opacity: Float) {
+		mirror = enabled
+		tint = opacity
+		contacts.clear()
+		pressedAt = 0L
+		invalidate()
+	}
+
+	private fun track(event: MotionEvent) {
+		val now = SystemClock.uptimeMillis()
+		if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+			contacts.values.forEach { if (it.released == 0L) it.released = now }
+		} else {
+			if (contacts.isEmpty()) startedAt = now
+			for (i in 0 until event.pointerCount) {
+				val id = event.getPointerId(i)
+				val x = event.getX(i)
+				val y = event.getY(i)
+				val c = contacts[id]?.takeIf { it.released == 0L } ?: Contact(x, y).also { contacts[id] = it }
+				if (c.x != x || c.y != y) {
+					if (c.trail.size >= 8) c.trail.removeFirst()
+					c.trail.addLast(Sample(c.x, c.y, now))
+					c.x = x
+					c.y = y
+				}
+				if (i == event.actionIndex && (event.actionMasked == MotionEvent.ACTION_UP ||
+						event.actionMasked == MotionEvent.ACTION_POINTER_UP)) c.released = now
+			}
+		}
+		invalidate()
+	}
+
+	private fun drawOverlay(canvas: Canvas) {
+		val now = SystemClock.uptimeMillis()
+		fun strength(c: Contact) = if (c.released == 0L) 1f else
+			(1f - (now - c.released) / 480f).coerceIn(0f, 1f)
+		val iterator = contacts.values.iterator()
+		var active = 0f
+		while (iterator.hasNext()) {
+			val amount = strength(iterator.next())
+			if (amount <= 0f) iterator.remove() else active = max(active, amount)
+		}
+		active *= ((now - startedAt + 16) / 70f).coerceAtMost(1f)
+		paint.style = Paint.Style.FILL
+		paint.color = android.graphics.Color.BLACK
+		paint.alpha = (255 * (tint + (.32f - tint) * active)).toInt()
+		canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 28 * dp, 28 * dp, paint)
+		paint.style = Paint.Style.STROKE
+		paint.strokeWidth = 2 * dp
+		paint.color = android.graphics.Color.WHITE
+		paint.alpha = (24 + 180 * active).toInt()
+		canvas.drawRoundRect(dp, dp, width - dp, height - dp, 28 * dp, 28 * dp, paint)
+		val pressed = state.buttons and ControllerState.BUTTON_TOUCHPAD != 0U
+		if (pressed && pressedAt == 0L) pressedAt = now
+		if (!pressed) pressedAt = 0L
+		for (c in contacts.values) {
+			val a = strength(c)
+			while (c.trail.isNotEmpty() && now - c.trail.first().time >= 140) c.trail.removeFirst()
+			paint.style = Paint.Style.FILL
+			for (sample in c.trail) {
+				val fade = 1f - (now - sample.time) / 140f
+				paint.alpha = (50 * a * fade).toInt()
+				canvas.drawCircle(sample.x, sample.y, 9 * dp * fade, paint)
+			}
+			paint.style = Paint.Style.STROKE
+			for (layer in 3 downTo 0) {
+				paint.strokeWidth = (2 + layer * 4) * dp
+				paint.alpha = ((if (layer == 0) 225 else 22) * a).toInt()
+				canvas.drawCircle(c.x, c.y, 18 * dp, paint)
+			}
+			if (pressed) {
+				val phase = ((now - pressedAt) % 500) / 500f
+				paint.alpha = (220 * a * (1 - phase)).toInt()
+				canvas.drawCircle(c.x, c.y, (22 + 20 * phase) * dp, paint)
+			}
+		}
+		if (contacts.isNotEmpty()) postInvalidateOnAnimation()
+	}
+
 	override fun onDraw(canvas: Canvas)
 	{
 		super.onDraw(canvas)
+		if (mirror) return drawOverlay(canvas)
 		if(pointerTouches.values.find { !it.lifted } == null)
 			return
 		val drawable = if(state.buttons and ControllerState.BUTTON_TOUCHPAD != 0U) drawablePressed else drawableIdle
@@ -106,6 +202,7 @@ class TouchpadView @JvmOverloads constructor(
 
 	override fun onTouchEvent(event: MotionEvent): Boolean
 	{
+		if (mirror) track(event)
 		when(event.actionMasked)
 		{
 			MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {

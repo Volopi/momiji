@@ -178,6 +178,16 @@ class Preferences(context: Context)
 		get() = sharedPreferences.getBoolean(secondScreenKey, true)
 		set(value) { sharedPreferences.edit().putBoolean(secondScreenKey, value).apply() }
 
+	val mirroringKey get() = "second_screen_mirroring"
+	var mirroring: Boolean
+		get() = sharedPreferences.getBoolean(mirroringKey, false)
+		set(value) { sharedPreferences.edit().putBoolean(mirroringKey, value).apply() }
+
+	val touchpadOpacityKey get() = "second_screen_touchpad_opacity"
+	var touchpadOpacity: Float
+		get() = sharedPreferences.getFloat(touchpadOpacityKey, .08f).coerceIn(0f, .30f)
+		set(value) { sharedPreferences.edit().putFloat(touchpadOpacityKey, value.coerceIn(0f, .30f)).apply() }
+
 	/** Time spent streaming, for the one-time thank-you on the main screen */
 	var playTimeMs: Long
 		get() = sharedPreferences.getLong("play_time_ms", 0)

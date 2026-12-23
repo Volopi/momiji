@@ -160,4 +160,19 @@
         <item name="android:gravity">center_vertical</item>
         <item name="android:background">@drawable/status_chip_background</item>
     </style>
+
+    <style name="SecondScreenDockButton" parent="Widget.Material3.Button.IconButton.Filled.Tonal">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_marginHorizontal">3dp</item>
+        <item name="android:insetLeft">2dp</item>
+        <item name="android:insetRight">2dp</item>
+        <item name="android:insetTop">2dp</item>
+        <item name="android:insetBottom">2dp</item>
+        <item name="android:padding">0dp</item>
+        <item name="cornerRadius">22dp</item>
+        <item name="iconSize">22dp</item>
+        <item name="iconPadding">0dp</item>
+        <item name="iconGravity">textStart</item>
+    </style>
 </resources>

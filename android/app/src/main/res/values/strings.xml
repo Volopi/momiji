@@ -423,4 +423,7 @@
     <string name="help_not_found_remote_play">Turn on Remote Play on the console: on a PS5 in Settings > System > Remote Play, on a PS4 in Settings > Remote Play Connection Settings.</string>
     <string name="help_not_found_ip">Still not found? Add the console by its IP address, which it shows in Settings > Network > Connection Status.</string>
     <string name="help_not_found_away">Away from home? Sign in to PlayStation Network in Settings > Play away from home.</string>
+    <string name="frame_mirror">Frame Mirror</string>
+    <string name="frame_mirror_summary">Show a magnified center crop under the second-screen touchpad. Toggle it from the dock during play.</string>
+    <string name="frame_mirror_opacity">Idle touchpad tint (%)</string>
 </resources>

@@ -5,6 +5,10 @@ package com.metallic.chiaki.stream
 import android.annotation.SuppressLint
 import android.app.Presentation
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.PixelFormat
+import com.google.android.material.color.MaterialColors
+import com.metallic.chiaki.common.Preferences
 import android.hardware.display.DeviceProductInfo
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -90,6 +94,7 @@ class SecondScreenPresentation(
 	context: Context,
 	display: Display,
 	private val ps5: Boolean,
+	private val renderer: DualSurfaceRenderer?,
 	private val stateCallback: (ControllerState) -> Unit,
 	private val menuCallback: () -> Unit,
 	private val keyCallback: (KeyEvent) -> Boolean
@@ -112,7 +117,33 @@ class SecondScreenPresentation(
 				update()
 			}
 			.addTo(disposable)
-		binding.createButton.setText(if(ps5) R.string.second_screen_create else R.string.second_screen_share)
+		val prefs = Preferences(context)
+		val mirror = binding.mirrorButton
+		val normalTint = mirror.backgroundTintList
+		val normalIcon = mirror.iconTint
+		fun showMirror(enabled: Boolean) {
+			renderer?.setMirroring(enabled)
+			binding.idlePad.visibility = if (enabled) View.GONE else View.VISIBLE
+			binding.touchpad.setMirrorOverlay(enabled, prefs.touchpadOpacity)
+			mirror.isSelected = enabled
+			mirror.backgroundTintList = if (enabled)
+				ColorStateList.valueOf(MaterialColors.getColor(mirror, androidx.appcompat.R.attr.colorPrimary))
+			else normalTint
+			mirror.iconTint = if (enabled)
+				ColorStateList.valueOf(MaterialColors.getColor(mirror, com.google.android.material.R.attr.colorOnPrimary))
+			else normalIcon
+		}
+		mirror.isEnabled = renderer != null
+		if (renderer != null) {
+			binding.mirrorSurface.holder.setFormat(PixelFormat.RGBA_8888)
+			renderer.watch(binding.mirrorSurface.holder, bottom = true)
+			showMirror(prefs.mirroring)
+			mirror.setOnClickListener {
+				prefs.mirroring = !mirror.isSelected
+				showMirror(prefs.mirroring)
+			}
+		} else binding.mirrorSurface.visibility = View.GONE
+		binding.createButton.contentDescription = context.getString(if(ps5) R.string.second_screen_create else R.string.second_screen_share)
 		hold(binding.createButton, ControllerState.BUTTON_SHARE)
 		hold(binding.psButton, ControllerState.BUTTON_PS)
 		hold(binding.optionsButton, ControllerState.BUTTON_OPTIONS)

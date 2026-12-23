@@ -31,7 +31,7 @@ import com.metallic.chiaki.common.getDatabase
 import com.metallic.chiaki.common.importSettingsFromUri
 import com.metallic.chiaki.shortcut.PlayTileService
 import com.metallic.chiaki.stream.ControllerRumble
-import com.metallic.chiaki.stream.VideoRenderer
+import com.metallic.chiaki.stream.VideoGlPipeline
 import io.reactivex.disposables.CompositeDisposable
 import io.reactivex.rxkotlin.addTo
 
@@ -50,6 +50,7 @@ class DataStore(val preferences: Preferences): PreferenceDataStore()
 		preferences.upscalingEnabledKey -> preferences.upscalingEnabled
 		preferences.touchscreenTouchpadEnabledKey -> preferences.touchscreenTouchpadEnabled
 		preferences.secondScreenKey -> preferences.secondScreen
+		preferences.mirroringKey -> preferences.mirroring
 		preferences.pictureInPictureKey -> preferences.pictureInPicture
 		else -> defValue
 	}
@@ -69,13 +70,17 @@ class DataStore(val preferences: Preferences): PreferenceDataStore()
 			preferences.upscalingEnabledKey -> preferences.upscalingEnabled = value
 			preferences.touchscreenTouchpadEnabledKey -> preferences.touchscreenTouchpadEnabled = value
 			preferences.secondScreenKey -> preferences.secondScreen = value
+			preferences.mirroringKey -> preferences.mirroring = value
 			preferences.pictureInPictureKey -> preferences.pictureInPicture = value
 		}
 	}
 
-	override fun getInt(key: String?, defValue: Int) = defValue
+	override fun getInt(key: String?, defValue: Int) =
+		if (key == preferences.touchpadOpacityKey) Math.round(preferences.touchpadOpacity * 100f) else defValue
 
-	override fun putInt(key: String?, value: Int) {}
+	override fun putInt(key: String?, value: Int) {
+		if (key == preferences.touchpadOpacityKey) preferences.touchpadOpacity = value / 100f
+	}
 
 	override fun getString(key: String, defValue: String?) = when
 	{
@@ -185,7 +190,7 @@ class SettingsFragment: PreferenceFragmentCompat(), TitleFragment
 			it.entries = Preferences.codecAll.map { codec -> getString(codec.title) }.toTypedArray()
 		}
 
-		if(!VideoRenderer.isUpscalingSupported(context))
+		if(!VideoGlPipeline.isUpscalingSupported(context))
 		{
 			preferenceScreen.findPreference<Preference>(getString(R.string.preferences_upscaling_key))?.let {
 				it.isEnabled = false
@@ -211,8 +216,10 @@ class SettingsFragment: PreferenceFragmentCompat(), TitleFragment
 		preferenceScreen.findPreference<Preference>("about_feedback")?.setOnPreferenceClickListener { sendFeedback(); true }
 
 		// Only where there is a second screen, such as on dual-screen handhelds
-		preferenceScreen.findPreference<Preference>(preferences.secondScreenKey)?.isVisible =
-			com.metallic.chiaki.stream.SecondScreen.find(context, android.view.Display.DEFAULT_DISPLAY) != null
+		val hasSecondScreen = com.metallic.chiaki.stream.SecondScreen.find(context, android.view.Display.DEFAULT_DISPLAY) != null
+		listOf(preferences.secondScreenKey, preferences.mirroringKey, preferences.touchpadOpacityKey).forEach {
+			preferenceScreen.findPreference<Preference>(it)?.isVisible = hasSecondScreen
+		}
 
 		preferenceScreen.findPreference<Preference>(preferences.pictureInPictureKey)?.isVisible =
 			Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
