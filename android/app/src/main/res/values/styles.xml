@@ -175,4 +175,17 @@
         <item name="iconPadding">0dp</item>
         <item name="iconGravity">textStart</item>
     </style>
+    <style name="CropChip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">42dp</item>
+        <item name="android:layout_margin">2dp</item>
+        <item name="android:minWidth">44dp</item>
+        <item name="android:paddingLeft">11dp</item>
+        <item name="android:paddingRight">11dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:background">@drawable/crop_chip</item>
+        <item name="android:focusable">true</item>
+    </style>
 </resources>

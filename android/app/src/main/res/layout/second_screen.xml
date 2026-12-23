@@ -44,6 +44,12 @@
             android:contentDescription="@string/second_screen_touchpad"
             app:drawableIdle="@drawable/second_screen_touchpad_touched"
             app:drawablePressed="@drawable/second_screen_touchpad_pressed" />
+
+        <com.metallic.chiaki.stream.CropEditorView
+            android:id="@+id/paneOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
     </FrameLayout>
 
     <LinearLayout

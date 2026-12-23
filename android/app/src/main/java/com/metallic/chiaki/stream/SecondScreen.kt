@@ -95,6 +95,9 @@ class SecondScreenPresentation(
 	display: Display,
 	private val ps5: Boolean,
 	private val renderer: DualSurfaceRenderer?,
+	private val editor: CropEditorController?,
+	private val onMirror: (Boolean) -> Unit,
+	private val onEditChanged: () -> Unit,
 	private val stateCallback: (ControllerState) -> Unit,
 	private val menuCallback: () -> Unit,
 	private val keyCallback: (KeyEvent) -> Boolean
@@ -103,17 +106,25 @@ class SecondScreenPresentation(
 	private val disposable = CompositeDisposable()
 	private var touchpadState = ControllerState()
 	private var buttons = 0U
+	private lateinit var binding: SecondScreenBinding
+	private var refreshMirror: () -> Unit = {}
+	private var forwarding = true
+
+	fun refresh() {
+		refreshMirror()
+		binding.paneOverlay.invalidate()
+	}
 
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
 		window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
 		setCancelable(false)
-		val binding = SecondScreenBinding.inflate(layoutInflater)
+		binding = SecondScreenBinding.inflate(layoutInflater)
 		setContentView(binding.root)
 		binding.touchpad.controllerState
 			.subscribe {
-				touchpadState = it
+				touchpadState = if (forwarding) it else ControllerState()
 				update()
 			}
 			.addTo(disposable)
@@ -121,7 +132,19 @@ class SecondScreenPresentation(
 		val mirror = binding.mirrorButton
 		val normalTint = mirror.backgroundTintList
 		val normalIcon = mirror.iconTint
-		fun showMirror(enabled: Boolean) {
+		var lastMode: Triple<Boolean, Boolean, Boolean>? = null
+		refreshMirror = refresh@{
+			val enabled = renderer != null && prefs.mirroring
+			val editing = enabled && editor?.editing == true
+			val mode = Triple(enabled, editing, prefs.touchpadOverMirror)
+			if (lastMode == mode) return@refresh
+			lastMode = mode
+			forwarding = !enabled || (!editing && prefs.touchpadOverMirror)
+			binding.touchpad.cancelInput()
+			touchpadState = ControllerState()
+			update()
+			binding.paneOverlay.visibility = if (editing) View.VISIBLE else View.GONE
+			binding.touchpad.visibility = if (forwarding) View.VISIBLE else View.INVISIBLE
 			renderer?.setMirroring(enabled)
 			binding.idlePad.visibility = if (enabled) View.GONE else View.VISIBLE
 			binding.touchpad.setMirrorOverlay(enabled, prefs.touchpadOpacity)
@@ -137,12 +160,17 @@ class SecondScreenPresentation(
 		if (renderer != null) {
 			binding.mirrorSurface.holder.setFormat(PixelFormat.RGBA_8888)
 			renderer.watch(binding.mirrorSurface.holder, bottom = true)
-			showMirror(prefs.mirroring)
-			mirror.setOnClickListener {
-				prefs.mirroring = !mirror.isSelected
-				showMirror(prefs.mirroring)
+			if (editor != null) {
+				binding.paneOverlay.bind(editor, null, onEditChanged)
+				binding.mirrorSurface.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+					editor.viewport(view.width, view.height)
+					onEditChanged()
+				}
 			}
+			mirror.setOnClickListener { onMirror(false) }
+			mirror.setOnLongClickListener { onMirror(true); true }
 		} else binding.mirrorSurface.visibility = View.GONE
+		refresh()
 		binding.createButton.contentDescription = context.getString(if(ps5) R.string.second_screen_create else R.string.second_screen_share)
 		hold(binding.createButton, ControllerState.BUTTON_SHARE)
 		hold(binding.psButton, ControllerState.BUTTON_PS)
@@ -178,6 +206,7 @@ class SecondScreenPresentation(
 	override fun onStop()
 	{
 		super.onStop()
+		binding.touchpad.cancelInput()
 		disposable.clear()
 		buttons = 0U
 		touchpadState = ControllerState()

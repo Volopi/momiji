@@ -95,7 +95,16 @@ class DualSurfaceRenderer(
         })
     }
 
+    @Volatile private var crop = CropConfig.CENTER
+
+    fun setCrop(value: CropConfig) {
+        // Consume the latest draft on the next video frame. A 120 Hz touch stream
+        // must not schedule extra primary swaps for a 60 Hz decoder.
+        crop = value
+    }
+
     fun setMirroring(enabled: Boolean) {
+        if (mirror == enabled) return
         mirror = enabled
         if (enabled) requestRender()
     }
@@ -126,7 +135,7 @@ class DualSurfaceRenderer(
         if (!mirror || secondary.holder?.surface?.isValid != true) return@Runnable
         guarded(secondary) {
             core.bind(bottom)
-            crops.draw(texture, secondary.width, secondary.height, CropConfig.CENTER)
+            crops.draw(texture, secondary.width, secondary.height, crop)
             core.swap(bottom)
             secondaryFrames.incrementAndGet()
         }

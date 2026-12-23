@@ -97,6 +97,11 @@ class DefaultTouchControlsFragment : TouchControlsFragment()
 		})
 	}
 
+	fun cancelInput() {
+		_binding?.touchpadView?.cancelInput()
+		ownControllerState = ControllerState()
+	}
+
 	private fun dpadStateChanged(direction: DPadView.Direction?)
 	{
 		ownControllerState = ownControllerState.copy().apply {

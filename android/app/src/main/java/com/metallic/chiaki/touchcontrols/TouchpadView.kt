@@ -257,6 +257,12 @@ class TouchpadView @JvmOverloads constructor(
 		return true
 	}
 
+	fun cancelInput() {
+		contacts.clear()
+		releaseAllTouches()
+		invalidate()
+	}
+
 	private fun releaseAllTouches()
 	{
 		if(pointerTouches.isEmpty() && shortPressingTouches.isEmpty() && !buttonHeld)

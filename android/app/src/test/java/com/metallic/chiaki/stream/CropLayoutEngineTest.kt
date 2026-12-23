@@ -51,6 +51,22 @@ class CropLayoutEngineTest {
         assertEquals(CropPane(180, 0, 640, 720), CropLayoutEngine.panes(config, 1000, 720, 1280, 720).single())
     }
 
+    @Test fun editorOverlayUsesSamePanesAsRenderer() {
+        for (layout in CropLayout.values()) {
+            val editor = CropEditorController(1920, 1080, CropConfig.CENTER)
+            editor.viewport(1081, 713)
+            editor.layout(layout)
+            for (shape in CropShape.values()) {
+                editor.shape(shape)
+                assertEquals(CropLayoutEngine.panes(editor.config, 1081, 713, 1920, 1080), editor.panes())
+                for (pane in editor.panes()) {
+                    assertTrue(pane.x >= 0 && pane.y >= 0)
+                    assertTrue(pane.x + pane.width <= 1081 && pane.y + pane.height <= 713)
+                }
+            }
+        }
+    }
+
     @Test fun invalidInputRejected() {
         assertThrows(IllegalArgumentException::class.java) { CropRegion(-.1f, 0f, 1f, 1f) }
         assertThrows(IllegalArgumentException::class.java) { CropRegion(0f, 1f, 1f, 1f) }

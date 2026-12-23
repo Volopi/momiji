@@ -188,4 +188,6 @@
 
 </androidx.constraintlayout.widget.ConstraintLayout>
 
+    <include android:id="@+id/cropEditor" layout="@layout/view_crop_editor"
+        android:visibility="gone" />
 </FrameLayout>

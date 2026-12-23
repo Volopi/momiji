@@ -23,6 +23,7 @@ import android.util.Log
 import android.util.Rational
 import android.view.*
 import android.widget.EditText
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
@@ -161,6 +162,13 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		binding.debandSurfaceView.holder.addCallback(frameRateCallback)
 
 		setupVideoOutput()
+		if (dualRenderer != null) {
+			cropUi = CropEditorUi(binding.cropEditor, binding.surfaceView, viewModel,
+				this::publishCrop, this::finishEdit)
+			onBackPressedDispatcher.addCallback(this, editBack)
+			if (viewModel.editor.editing) setEditing(true)
+			publishCrop()
+		}
 		
 		val prefs = Preferences(this)
 		if (prefs.touchscreenTouchpadEnabled) {
@@ -314,8 +322,82 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	private var lastFragmentControllerState = com.metallic.chiaki.lib.ControllerState()
 	private var lastStreamTouchpadControllerState = com.metallic.chiaki.lib.ControllerState()
 
+	private var cropUi: CropEditorUi? = null
+	private val editing get() = cropUi != null && viewModel.editor.editing
+	private val editBack = object : OnBackPressedCallback(false) {
+		override fun handleOnBackPressed() = finishEdit(true)
+	}
+
+	private fun publishCrop() {
+		val renderer = dualRenderer ?: return
+		renderer.setCrop(viewModel.editor.config)
+		if (editing) cropUi?.refresh()
+		secondScreen?.refresh()
+	}
+
+	private fun mirrorAction(quick: Boolean) {
+		if (dualRenderer == null) return
+		val prefs = viewModel.preferences
+		if (quick) {
+			if (editing) finishEdit(false)
+			else {
+				prefs.mirroring = !prefs.mirroring
+				viewModel.editor.load(viewModel.presets.active.config)
+				publishCrop()
+			}
+		} else if (editing) finishEdit(true)
+		else openEditor()
+	}
+
+	private fun openEditor() {
+		if (dualRenderer == null || secondScreen == null || editing) return
+		viewModel.preferences.mirroring = true
+		viewModel.editor.load(viewModel.presets.active.config)
+		setEditing(true)
+		publishCrop()
+	}
+
+	private fun finishEdit(save: Boolean) {
+		if (!editing) return
+		if (save) {
+			viewModel.presets.save(viewModel.editor.config)
+			viewModel.persistPresets()
+		} else {
+			viewModel.preferences.mirroring = false
+			viewModel.editor.load(viewModel.presets.active.config)
+		}
+		setEditing(false)
+		publishCrop()
+	}
+
+	private fun setEditing(value: Boolean) {
+		viewModel.editor.editing = value
+		editBack.isEnabled = value
+		val controls = supportFragmentManager.findFragmentById(R.id.controlsFragment)
+		if (value) {
+			// Cancel any in-flight top gesture before transferring input to the editor.
+			val now = SystemClock.uptimeMillis()
+			val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+			binding.root.dispatchTouchEvent(cancel)
+			cancel.recycle()
+			binding.streamTouchpadView.cancelInput()
+			(controls as? DefaultTouchControlsFragment)?.cancelInput()
+			viewModel.input.stopTouchpadTouches()
+			hideOverlay()
+		} else cropUi?.dismiss()
+		controls?.view?.alpha = if (value) 0f else 1f
+		binding.streamTouchpadView.isVisible = !value && !isInPictureInPictureMode &&
+			viewModel.preferences.touchscreenTouchpadEnabled
+		binding.cropEditor.root.isVisible = value
+		updateCombinedTouchState()
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) updatePointerCapture()
+	}
+
 	private fun updateCombinedTouchState() {
-		viewModel.input.touchControllerState = lastFragmentControllerState or lastStreamTouchpadControllerState or lastSecondScreenControllerState or lastMenuControllerState
+		viewModel.input.touchControllerState = if (editing)
+			lastSecondScreenControllerState or lastMenuControllerState
+		else
+			lastFragmentControllerState or lastStreamTouchpadControllerState or lastSecondScreenControllerState or lastMenuControllerState
 	}
 
 	private var secondScreen: SecondScreenPresentation? = null
@@ -358,10 +440,17 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			return
 		current?.dismiss()
 		secondScreen = null
-		if(display == null)
+		if(display == null) {
+			if (editing) {
+				setEditing(false)
+				viewModel.editor.load(viewModel.presets.active.config)
+				publishCrop()
+			}
 			return
+		}
 		Log.i(TAG, "Second screen: ${SecondScreen.describe(display)}")
 		val presentation = SecondScreenPresentation(this, display, viewModel.session.connectInfo.ps5, dualRenderer,
+			dualRenderer?.let { viewModel.editor }, this::mirrorAction, this::publishCrop,
 			{ state ->
 				lastSecondScreenControllerState = state
 				updateCombinedTouchState()
@@ -370,9 +459,11 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		{
 			presentation.show()
 			secondScreen = presentation
+			publishCrop()
 		}
 		catch(e: WindowManager.InvalidDisplayException)
 		{
+			if (editing) setEditing(false)
 			Log.w(TAG, "The second screen doesn't take the touchpad", e)
 		}
 	}
@@ -641,6 +732,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	private fun fallbackToDirectVideo() {
 		val renderer = dualRenderer ?: return
 		if (isDestroyed || isFinishing) return
+		if (editing) setEditing(false)
 		dualRenderer = null
 		videoRenderer = null
 		renderer.release(waitForWindows = true)
@@ -794,6 +886,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 	override fun onDestroy()
 	{
+		cropUi?.dismiss()
 		super.onDestroy()
 		rumble?.stop()
 		dualRenderer?.release() ?: videoRenderer?.release()
@@ -831,6 +924,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 	private fun showOverlay()
 	{
+		if (editing) return
 		// Mouse cursor is only visible together with the overlay
 		binding.root.pointerIcon = null
 		binding.overlay.isVisible = true
@@ -925,7 +1019,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	private fun updatePointerCapture()
 	{
 		val root = binding.root
-		if(viewModel.input.isPointerTouchpadConnected())
+		if(!editing && viewModel.input.isPointerTouchpadConnected())
 		{
 			root.setOnCapturedPointerListener { _, event -> viewModel.input.onCapturedPointerEvent(event) }
 			// Captured events go to the focused view
@@ -996,8 +1090,15 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		} ?: getString(R.string.stream_menu_title)
 		// Super resolution can be turned off and on to compare, when this stream uses it
 		val upscalingEnabled = videoRenderer?.takeIf { it.upscalingAvailable }?.upscalingEnabled
+		val mirrorAvailable = dualRenderer != null && secondScreen != null
+		val prefs = viewModel.preferences
 		val items = listOfNotNull<Pair<String, () -> Unit>>(
 			getString(R.string.action_stream_menu_resume) to {},
+			if (mirrorAvailable) getString(R.string.crop_edit) to { openEditor() } else null,
+			if (mirrorAvailable) getString(if (prefs.touchpadOverMirror) R.string.crop_input_on else R.string.crop_input_off) to {
+				prefs.touchpadOverMirror = !prefs.touchpadOverMirror
+				secondScreen?.refresh()
+			} else null,
 			getString(R.string.button_ps) to { pressPsButton() },
 			getString(if(statsVisible) R.string.action_hide_stats else R.string.action_show_stats) to { setStatsVisible(!statsVisible) },
 			upscalingEnabled?.let { enabled ->
@@ -1282,10 +1383,11 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 	// Clicks of a controller touchpad that Android made a mouse pointer must not reach the views
 	override fun dispatchTouchEvent(event: MotionEvent) =
-		viewModel.input.onControllerPointerEvent(event) || super.dispatchTouchEvent(event)
+		(!editing && viewModel.input.onControllerPointerEvent(event)) || super.dispatchTouchEvent(event)
 
 	override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean
 	{
+		if (editing) return super.dispatchGenericMotionEvent(event)
 		if(viewModel.input.onControllerPointerEvent(event))
 			return true
 		// Moving the mouse (e.g. in DeX) brings up the overlay, since there is no system UI swipe there

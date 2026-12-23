@@ -178,6 +178,18 @@ class Preferences(context: Context)
 		get() = sharedPreferences.getBoolean(secondScreenKey, true)
 		set(value) { sharedPreferences.edit().putBoolean(secondScreenKey, value).apply() }
 
+	var touchpadOverMirror: Boolean
+		get() = sharedPreferences.getBoolean("second_screen_touchpad_enabled", true)
+		set(value) { sharedPreferences.edit().putBoolean("second_screen_touchpad_enabled", value).apply() }
+
+	val cropPresets get() = sharedPreferences.getString("second_screen_crop_presets", null)
+	val activeCropPreset get() = sharedPreferences.getString("second_screen_active_preset", null)
+
+	fun saveCropPresets(json: String, active: String) {
+		sharedPreferences.edit().putString("second_screen_crop_presets", json)
+			.putString("second_screen_active_preset", active).apply()
+	}
+
 	val mirroringKey get() = "second_screen_mirroring"
 	var mirroring: Boolean
 		get() = sharedPreferences.getBoolean(mirroringKey, false)

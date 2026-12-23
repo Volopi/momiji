@@ -14,6 +14,14 @@ import com.metallic.chiaki.session.StreamInput
 class StreamViewModel(val application: Application, val connectInfo: ConnectInfo): ViewModel()
 {
 	val preferences = Preferences(application)
+	val presets by lazy { CropPresetStore(preferences.cropPresets, preferences.activeCropPreset) }
+	val editor by lazy {
+		val profile = connectInfo.videoProfile
+		CropEditorController(profile.width, profile.height, presets.active.config)
+	}
+
+	fun persistPresets() = preferences.saveCropPresets(presets.json(), presets.activeId)
+
 	val logManager = LogManager(application)
 
 	val input = StreamInput(application, preferences)
